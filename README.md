@@ -1,11 +1,7 @@
-# NYC-Yellow-Taxi-Data-Engineering
-End-to-end NYC Yellow Taxi Data Engineering and Analytics Project using AWS, PostgreSQL and Power BI.
-
-
 # NYC Yellow Taxi Data Engineering & Analytics Project
 
 ## Project Overview
-An end-to-end data engineering and analytics project using NYC Yellow Taxi data.
+End-to-end NYC Yellow Taxi Data Engineering and Analytics Project using AWS, PostgreSQL and Power BI.
 
 ## Technologies Used
 - AWS S3
