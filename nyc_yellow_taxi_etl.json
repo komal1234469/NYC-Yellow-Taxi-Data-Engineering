@@ -1,0 +1,50 @@
+{
+	"jobConfig": {
+		"name": "nyc_yellow_taxi_etl",
+		"description": "",
+		"role": "arn:aws:iam::423276672776:role/NYCTaxiETLS3AccessRole",
+		"command": "glueetl",
+		"version": "6.0",
+		"currentGlueVersion": "",
+		"runtime": null,
+		"workerType": "G.1X",
+		"numberOfWorkers": 10,
+		"maxCapacity": 10,
+		"jobRunQueuingEnabled": false,
+		"maxRetries": 0,
+		"timeout": 20,
+		"maxConcurrentRuns": 1,
+		"security": "none",
+		"scriptName": "nyc_yellow_taxi_etl.py",
+		"scriptLocation": "s3://taxi-data-buckets/script/",
+		"language": "python-3",
+		"spark": false,
+		"sparkConfiguration": "standard",
+		"jobParameters": [
+			{
+				"key": "--conf",
+				"value": "spark.eventLog.rolling.enabled=true --conf spark.sql.catalog.glue_catalog.glue.skip-name-validation=true",
+				"existing": false
+			}
+		],
+		"tags": [],
+		"jobMode": "DEVELOPER_MODE",
+		"createdOn": "2026-11-28T09:41:11.989Z",
+		"developerMode": true,
+		"connectionsList": [],
+		"temporaryDirectory": "s3://taxi-data-buckets/temp/",
+		"logging": true,
+		"glueHiveMetastore": true,
+		"etlAutoTuning": true,
+		"metrics": true,
+		"observabilityMetrics": true,
+		"bookmark": "job-bookmark-disable",
+		"sparkPath": "s3://taxi-data-buckets/logs/",
+		"flexExecution": false,
+		"minFlexWorkers": null,
+		"maintenanceWindow": null
+	},
+	"hasBeenSaved": false,
+	"usageProfileName": null,
+	"script": "\nimport sys\n\nfrom awsglue.context import GlueContext\nfrom awsglue.job import Job\nfrom awsglue.utils import getResolvedOptions\n\nfrom pyspark.context import SparkContext\nfrom pyspark.sql import functions as F\nfrom pyspark.sql.functions import broadcast\n\n\n# ==================================================\n# 1. GLUE JOB INITIALIZATION\n# ==================================================\n\nargs = getResolvedOptions(sys.argv, [\"JOB_NAME\"])\n\nsc = SparkContext.getOrCreate()\nglueContext = GlueContext(sc)\nspark = glueContext.spark_session\n\njob = Job(glueContext)\njob.init(args[\"JOB_NAME\"], args)\n\nprint(\"Starting NYC Yellow Taxi ETL Job...\")\n\n\n# ==================================================\n# 2. S3 BUCKET CONFIGURATION\n# ==================================================\n\nBUCKET = \"s3://taxi-data-buckets\"\n\nRAW_TRIPS_PATH = f\"{BUCKET}/raw/yellow-taxi/\"\nRAW_ZONES_PATH = f\"{BUCKET}/raw/taxi-zone/\"\n\nCURATED_PATH = f\"{BUCKET}/curated/yellow-taxi/\"\nWASTE_PATH = f\"{BUCKET}/waste/yellow-taxi/\"\n\nprint(\"Raw Trips Path:\", RAW_TRIPS_PATH)\nprint(\"Raw Zones Path:\", RAW_ZONES_PATH)\nprint(\"Curated Path:\", CURATED_PATH)\nprint(\"Waste Path:\", WASTE_PATH)\n\n\n# ==================================================\n# 3. READ RAW YELLOW TAXI DATA\n# ==================================================\n\nprint(\"Reading Yellow Taxi Parquet data...\")\n\ntrips = spark.read.parquet(RAW_TRIPS_PATH)\n\nprint(\"Reading Taxi Zone CSV data...\")\n\nzones = (\n    spark.read\n    .option(\"header\", \"true\")\n    .option(\"inferSchema\", \"true\")\n    .csv(RAW_ZONES_PATH)\n)\n\n\n# ==================================================\n# 4. VALIDATE REQUIRED COLUMNS\n# ==================================================\n\nrequired_columns = [\n    \"tpep_pickup_datetime\",\n    \"tpep_dropoff_datetime\",\n    \"trip_distance\",\n    \"PULocationID\",\n    \"DOLocationID\",\n    \"fare_amount\",\n    \"total_amount\"\n]\n\nmissing_columns = [\n    col for col in required_columns\n    if col not in trips.columns\n]\n\nif missing_columns:\n    raise Exception(\n        f\"Missing required columns: {missing_columns}\"\n    )\n\nprint(\"Required columns validation successful.\")\n\n\n# ==================================================\n# 5. DATA TYPE CONVERSION\n# ==================================================\n\ntrips = (\n    trips\n    .withColumn(\n        \"tpep_pickup_datetime\",\n        F.to_timestamp(\"tpep_pickup_datetime\")\n    )\n    .withColumn(\n        \"tpep_dropoff_datetime\",\n        F.to_timestamp(\"tpep_dropoff_datetime\")\n    )\n    .withColumn(\n        \"trip_distance\",\n        F.col(\"trip_distance\").cast(\"double\")\n    )\n    .withColumn(\n        \"fare_amount\",\n        F.col(\"fare_amount\").cast(\"double\")\n    )\n    .withColumn(\n        \"total_amount\",\n        F.col(\"total_amount\").cast(\"double\")\n    )\n    .withColumn(\n        \"PULocationID\",\n        F.col(\"PULocationID\").cast(\"int\")\n    )\n    .withColumn(\n        \"DOLocationID\",\n        F.col(\"DOLocationID\").cast(\"int\")\n    )\n)\n\n\n# ==================================================\n# 6. DATA QUALITY CHECKS\n# ==================================================\n\ntrips = trips.withColumn(\n    \"reject_reason\",\n    F.concat_ws(\n        \",\",\n        F.when(\n            F.col(\"tpep_pickup_datetime\").isNull(),\n            F.lit(\"missing_pickup_datetime\")\n        ),\n        F.when(\n            F.col(\"tpep_dropoff_datetime\").isNull(),\n            F.lit(\"missing_dropoff_datetime\")\n        ),\n        F.when(\n            F.col(\"tpep_pickup_datetime\") >\n            F.col(\"tpep_dropoff_datetime\"),\n            F.lit(\"pickup_after_dropoff\")\n        ),\n        F.when(\n            F.col(\"trip_distance\").isNull() |\n            (F.col(\"trip_distance\") < 0),\n            F.lit(\"invalid_trip_distance\")\n        )\n    )\n)\n\n\n# ==================================================\n# 7. SPLIT VALID AND REJECTED RECORDS\n# ==================================================\n\nvalid_trips = (\n    trips\n    .filter(F.col(\"reject_reason\") == \"\")\n    .drop(\"reject_reason\")\n)\n\nrejected_trips = trips.filter(\n    F.col(\"reject_reason\") != \"\"\n)\n\nprint(\"Data quality checks completed.\")\n\n\n# ==================================================\n# 8. PREPARE PICKUP AND DROPOFF ZONES\n# ==================================================\n\npickup_zones = zones.select(\n    F.col(\"LocationID\").cast(\"int\").alias(\"PULocationID\"),\n    F.col(\"Borough\").alias(\"PU_Borough\"),\n    F.col(\"Zone\").alias(\"PU_Zone\"),\n    F.col(\"service_zone\").alias(\"PU_service_zone\")\n)\n\ndropoff_zones = zones.select(\n    F.col(\"LocationID\").cast(\"int\").alias(\"DOLocationID\"),\n    F.col(\"Borough\").alias(\"DO_Borough\"),\n    F.col(\"Zone\").alias(\"DO_Zone\"),\n    F.col(\"service_zone\").alias(\"DO_service_zone\")\n)\n\n\n# ==================================================\n# 9. JOIN TAXI ZONE DATA\n# ==================================================\n\nprint(\"Joining pickup and dropoff zones...\")\n\nenriched_trips = (\n    valid_trips\n    .join(\n        broadcast(pickup_zones),\n        on=\"PULocationID\",\n        how=\"left\"\n    )\n    .join(\n        broadcast(dropoff_zones),\n        on=\"DOLocationID\",\n        how=\"left\"\n    )\n)\n\n\n# ==================================================\n# 10. ADD DERIVED COLUMNS\n# ==================================================\n\nenriched_trips = (\n    enriched_trips\n    .withColumn(\n        \"pickup_year\",\n        F.year(\"tpep_pickup_datetime\")\n    )\n    .withColumn(\n        \"pickup_month\",\n        F.month(\"tpep_pickup_datetime\")\n    )\n    .withColumn(\n        \"trip_duration_minutes\",\n        (\n            F.unix_timestamp(\"tpep_dropoff_datetime\")\n            - F.unix_timestamp(\"tpep_pickup_datetime\")\n        ) / 60\n    )\n)\n\n\n# ==================================================\n# 11. WRITE CURATED DATA TO S3\n# ==================================================\n\nprint(\"Writing curated data...\")\n\n(\n    enriched_trips\n    .write\n    .mode(\"overwrite\")\n    .partitionBy(\"pickup_year\", \"pickup_month\")\n    .parquet(CURATED_PATH)\n)\n\nprint(\"Curated data written successfully.\")\n\n\n# ==================================================\n# 12. WRITE REJECTED DATA TO S3\n# ==================================================\n\nprint(\"Writing rejected data...\")\n\n(\n    rejected_trips\n    .write\n    .mode(\"overwrite\")\n    .parquet(WASTE_PATH)\n)\n\nprint(\"Rejected data written successfully.\")\n\n\n# ==================================================\n# 13. JOB SUMMARY\n# ==================================================\n\ntotal_records = trips.count()\nvalid_records = valid_trips.count()\nrejected_records = rejected_trips.count()\n\nprint(\"====================================\")\nprint(\"NYC YELLOW TAXI ETL JOB SUMMARY\")\nprint(\"====================================\")\n\nprint(\"Total Records:\", total_records)\nprint(\"Valid Records:\", valid_records)\nprint(\"Rejected Records:\", rejected_records)\n\nprint(\"Curated Output:\", CURATED_PATH)\nprint(\"Waste Output:\", WASTE_PATH)\n\nprint(\"NYC Yellow Taxi ETL completed successfully!\")\n\n\n# ==================================================\n# 14. COMMIT GLUE JOB\n# ==================================================\n\njob.commit()\n\nprint(\"Glue Job committed successfully.\")\n"
+}
