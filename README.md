@@ -62,3 +62,28 @@ ETL pipeline and dashboard development completed.
 
 [Download NYC Yellow Taxi Dashboard](https://drive.google.com/file/d/1HBYVk_VBMGenYTZdfpe5Q-ctAZRbtD0X/view?usp=drive_link)
 
+
+## Key Business Insights
+
+This project analyzes NYC Yellow Taxi trip data to understand:
+
+- Total number of taxi rides.
+- Total revenue generated from taxi trips.
+- Average fare per trip.
+- Average trip distance.
+- Average trip duration.
+- Borough-wise pickup distribution.
+- Hourly and monthly ride patterns.
+
+## Business Benefits
+
+- Understand taxi demand patterns.
+- Identify high-demand pickup locations.
+- Analyze revenue trends.
+- Support data-driven business decisions.
+
+## Project Conclusion
+
+This project demonstrates an end-to-end data engineering and analytics workflow using AWS, PostgreSQL, SQL and Power BI.
+
+
