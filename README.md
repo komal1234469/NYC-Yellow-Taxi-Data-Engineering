@@ -54,6 +54,10 @@ Interactive Power BI dashboard for analyzing NYC Yellow Taxi trips.
 ## Project Status
 ETL pipeline and dashboard development completed.
 
+## AWS Architecture Diagram
+
+![NYC Taxi Architecture](NYC%20Taxi%20Analytics%20Architecture.png)
+
 ## Power BI Dashboard
 
 [Download NYC Yellow Taxi Dashboard](https://drive.google.com/file/d/1HBYVk_VBMGenYTZdfpe5Q-ctAZRbtD0X/view?usp=drive_link)
