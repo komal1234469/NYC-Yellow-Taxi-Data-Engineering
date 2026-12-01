@@ -60,6 +60,8 @@ ETL pipeline and dashboard development completed.
 
 ## Power BI Dashboard
 
+![Power BI Dashboard](Dashboard image.png)
+
 [Download NYC Yellow Taxi Dashboard](https://drive.google.com/file/d/1HBYVk_VBMGenYTZdfpe5Q-ctAZRbtD0X/view?usp=drive_link)
 
 
